@@ -191,8 +191,9 @@ func main() {
 dm := datamap.New("check_stock").
     Purpose("Check product stock levels").
     Parameter("sku", "string", "Product SKU", true, nil).
-    Webhook("GET", "https://api.warehouse.com/stock/${args.sku}", nil, "", false, nil).
+    Webhook("GET", "https://api.warehouse.com/stock/${enc:args.sku}", nil, "", false, nil).
     Output(swaig.NewFunctionResult("Stock for ${input.args.sku}: ${quantity} units")).
+    ErrorKeys([]string{"error", "http_code"}).
     FallbackOutput(swaig.NewFunctionResult("Could not check stock right now"))
 
 a.RegisterSwaigFunction(dm.ToSwaigFunction())

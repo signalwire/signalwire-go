@@ -1,10 +1,13 @@
 package tests
 
-// TestDataMapTemplates guards the DataMap template corrections of
-// cloud-product issue 21197. It scans docs/*.md and the Go sources in
+// TestDataMapTemplates guards the DataMap template corrections. It scans
+// docs/*.md and the Go sources in
 // examples/ and pkg/ (not _test.go files) for templates that the platform does
 // not expand as written. A docs line that warns about one of these forms on
-// purpose carries the marker below, which Markdown doesn't render.
+// purpose carries the marker below, which Markdown doesn't render. The marker
+// on the line before a fenced code block exempts the whole block: use it for a
+// schematic block, or for a webhook whose response has an args field of its
+// own.
 
 import (
 	"encoding/json"
@@ -21,18 +24,39 @@ import (
 	"testing"
 )
 
-// warningMarker exempts a docs line from textRules.
+// warningMarker exempts a docs line, or the fenced code block after it, from
+// the rules.
 const warningMarker = "<!-- datamap-audit: warning -->"
 
 // textRules apply to every docs line and to every Go string literal.
 var textRules = []struct {
-	re  *regexp.Regexp
-	why string
+	match func(string) bool
+	why   string
 }{
-	{regexp.MustCompile(`[$%]\{response\.`), "a webhook's output reads the response's fields from the root; there is no response. prefix"},
-	{regexp.MustCompile(`\$\{enc:url:`), "there is no enc:url helper; write ${enc:args.x}"},
-	{regexp.MustCompile(`@\{strftime `), "there is no strftime function; write @{strftime_tz <zone> <format>}"},
-	{regexp.MustCompile(`[?&][A-Za-z0-9_]+=[$%]\{args\.`), "an argument in a URL query string must be encoded: ${enc:args.x}"},
+	{regexp.MustCompile(`[$%]\{response\.`).MatchString, "a webhook's output reads the response's fields from the root; there is no response. prefix"},
+	{regexp.MustCompile(`\$\{enc:url:`).MatchString, "there is no enc:url helper; write ${enc:args.x}"},
+	{regexp.MustCompile(`@\{strftime `).MatchString, "there is no strftime function; write @{strftime_tz <zone> <format>}"},
+	{unencodedURLArg, "an argument in a URL must be encoded: ${enc:args.x}"},
+}
+
+var (
+	urlRe         = regexp.MustCompile("https?://[^\\s\"'`<>]+")
+	urlArgRe      = regexp.MustCompile(`[$%]\{((?:[a-z_]+:)*)args\.`)
+	unparsedWhy   = "a code block about a data_map that parses as neither JSON nor Go isn't checked; correct it, or mark it on the line before the block"
+	dataMapWordRe = regexp.MustCompile(`\b(?:webhooks|data_map)\b`)
+)
+
+// unencodedURLArg reports whether a URL in s reads an argument without the
+// enc: helper, in its path or in its query string.
+func unencodedURLArg(s string) bool {
+	for _, u := range urlRe.FindAllString(s, -1) {
+		for _, m := range urlArgRe.FindAllStringSubmatch(u, -1) {
+			if !strings.Contains(m[1], "enc:") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // webhookArgsRe finds ${args.x} (with or without helpers such as enc:), which
@@ -82,6 +106,19 @@ func TestDataMapTemplates(t *testing.T) {
 func TestDataMapTemplatesFindsEachRule(t *testing.T) {
 	doc := "There's no `${enc:url:x}`. " + warningMarker + "\n" +
 		"- Built-in functions: `@{strftime %Y-%m-%d}`\n" +
+		"- Path: `https://example.com/c/${lc:args.id}?q=pre${args.q}`\n" +
+		"- Encoded: `https://example.com/c/${enc:args.id}?q=pre${lc:enc:args.q}`\n" +
+		"```text\n" +
+		"data_map: {webhooks: [...]}\n" +
+		"```\n" +
+		warningMarker + "\n" +
+		"```text\n" +
+		"data_map: {webhooks: [...]}\n" +
+		"```\n" +
+		warningMarker + "\n" +
+		"```json\n" +
+		`{"data_map": {"webhooks": [{"url": "https://example.com/a", "output": {"response": "${args.name}"}}]}}` + "\n" +
+		"```\n" +
 		"```json\n" +
 		`{"function": "f",
 		  "parameters": {"properties": {"query": {"type": "string"}}},
@@ -99,7 +136,8 @@ func TestDataMapTemplatesFindsEachRule(t *testing.T) {
 	Webhook("GET", "https://example.com/w/${city}", nil, "", false, nil).
 	Output(swaig.NewFunctionResult("Weather in ${args.city}"))
 tool := datamap.CreateSimpleAPITool("g", "https://example.com/g/${zip}", "Zip ${args.zip}",
-	map[string]map[string]any{"zip": {"type": "string"}}, "GET", nil, nil, nil)` + "\n" +
+	map[string]map[string]any{"zip": {"type": "string"}}, "GET", nil, nil, nil)
+fields := map[string]any{"webhooks": []map[string]any{{"output": swaig.NewFunctionResult("Hi ${args.name}")}}}` + "\n" +
 		"```\n"
 	path := filepath.Join(t.TempDir(), "sample.md")
 	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
@@ -113,8 +151,9 @@ tool := datamap.CreateSimpleAPITool("g", "https://example.com/g/${zip}", "Zip ${
 		textRules[0].why: 1, // ${response.total}
 		textRules[1].why: 1, // ${enc:url:args.query} in the block; the marked line passes
 		textRules[2].why: 1, // @{strftime
-		textRules[3].why: 1, // ?q=${args.query}
-		webhookArgsWhy:   3, // ${args.query} in the JSON output, ${args.city} and ${args.zip} in the Go outputs
+		textRules[3].why: 2, // ?q=${args.query} in the block, and the Path line; the Encoded line passes
+		webhookArgsWhy:   4, // ${args.query} in the JSON output, ${args.city} and ${args.zip} in the Go outputs, ${args.name} in the Go literal; the marked JSON block passes
+		unparsedWhy:      1, // the first text block; the marked one passes
 		`the argument "query" is under args here; write ${args.query}`: 1,
 		`the argument "city" is under args here; write ${args.city}`:   1,
 		`the argument "zip" is under args here; write ${args.zip}`:     1,
@@ -127,7 +166,8 @@ tool := datamap.CreateSimpleAPITool("g", "https://example.com/g/${zip}", "Zip ${
 
 // scanMarkdown checks every line against textRules, and each fenced code
 // block: a JSON block that parses against the data_map rules, and a Go block
-// that parses against the builder rules.
+// that parses against the builder rules. A block about a data_map that parses
+// as neither is reported.
 func scanMarkdown(t *testing.T, path string, report func(where, why, text string)) {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -135,11 +175,11 @@ func scanMarkdown(t *testing.T, path string, report func(where, why, text string
 		t.Fatal(err)
 	}
 	var block []string
-	inFence, lang, start := false, "", 0
+	inFence, skipBlock, lang, start, prev := false, false, "", 0, ""
 	for i, line := range strings.Split(string(data), "\n") {
-		if !strings.Contains(line, warningMarker) {
+		if !strings.Contains(line, warningMarker) && !(inFence && skipBlock) {
 			for _, r := range textRules {
-				if r.re.MatchString(line) {
+				if r.match(line) {
 					report(fmt.Sprintf("%s:%d", path, i+1), r.why, line)
 				}
 			}
@@ -148,20 +188,30 @@ func scanMarkdown(t *testing.T, path string, report func(where, why, text string
 		if strings.HasPrefix(trimmed, "```") {
 			if !inFence {
 				inFence, lang, start, block = true, strings.TrimPrefix(trimmed, "```"), i+2, nil
+				skipBlock = strings.Contains(prev, warningMarker)
+				prev = line
 				continue
 			}
-			inFence = false
+			inFence, prev = false, line
+			if skipBlock {
+				continue
+			}
 			body := strings.Join(block, "\n")
 			where := fmt.Sprintf("%s:%d", path, start)
 			var v any
-			if json.Unmarshal([]byte(body), &v) == nil {
+			parsed := json.Unmarshal([]byte(body), &v) == nil
+			if parsed {
 				walkJSON(v, nil, func(why, text string) { report(where, why, text) })
 			}
-			if lang == "go" {
-				scanGoSnippet(path, start, body, report)
+			if lang == "go" && scanGoSnippet(path, start, body, report) {
+				parsed = true
+			}
+			if !parsed && dataMapWordRe.MatchString(body) {
+				report(where, unparsedWhy, "```"+lang)
 			}
 			continue
 		}
+		prev = line
 		if inFence {
 			block = append(block, line)
 		}
@@ -254,7 +304,7 @@ func scanGoFile(t *testing.T, path string, report func(where, why, text string))
 				return true
 			}
 			for _, r := range textRules {
-				if r.re.MatchString(s) {
+				if r.match(s) {
 					report(fset.Position(lit.Pos()).String(), r.why, s)
 				}
 			}
@@ -267,15 +317,16 @@ func scanGoFile(t *testing.T, path string, report func(where, why, text string))
 }
 
 // scanGoSnippet checks a Go code block from the docs with the builder rules.
-// A snippet is parsed as a file, as a function body, or as imports followed
-// by a function body. One that parses as none of these is left to the text
-// rules.
-func scanGoSnippet(path string, start int, body string, report func(where, why, text string)) {
+// A snippet is parsed as a file with or without its package clause, as a
+// function body, or as imports followed
+// by a function body. It reports whether one of these parsed.
+func scanGoSnippet(path string, start int, body string, report func(where, why, text string)) bool {
 	imports, rest := splitImports(body)
 	for _, wrap := range []struct {
 		head, body, tail string
 		skip             int // snippet lines before wrap.body
 	}{
+		{"", body, "", 0},
 		{"package p\n", body, "", 0},
 		{"package p\nfunc _() {\n", body, "\n}", 0},
 		{"package p\n" + imports + "\nfunc _() {\n", rest, "\n}", strings.Count(imports, "\n") + 1},
@@ -289,8 +340,9 @@ func scanGoSnippet(path string, start int, body string, report func(where, why, 
 		checkGoAST(fset, f, func(pos token.Pos, why, text string) {
 			report(fmt.Sprintf("%s:%d", path, start+fset.Position(pos).Line-1-offset+wrap.skip), why, text)
 		})
-		return
+		return true
 	}
+	return false
 }
 
 // splitImports separates the import declarations at the start of a snippet
@@ -337,8 +389,8 @@ func checkGoAST(fset *token.FileSet, f *ast.File, report func(pos token.Pos, why
 }
 
 // checkWebhooksLiteral reports ${args.x} in the output, foreach and
-// expressions of a webhooks map literal. It doesn't look inside function
-// calls, such as a strings.ReplaceAll that rewrites ${args. on purpose.
+// expressions of a webhooks map literal, also inside calls such as
+// swaig.NewFunctionResult.
 func checkWebhooksLiteral(v ast.Expr, report func(pos token.Pos, why, text string)) {
 	ast.Inspect(v, func(n ast.Node) bool {
 		kv, ok := n.(*ast.KeyValueExpr)
@@ -347,14 +399,10 @@ func checkWebhooksLiteral(v ast.Expr, report func(pos token.Pos, why, text strin
 		}
 		switch goStringValue(kv.Key) {
 		case "output", "foreach", "expressions":
-			ast.Inspect(kv.Value, func(n ast.Node) bool {
-				if _, ok := n.(*ast.CallExpr); ok {
-					return false
+			eachGoString(kv.Value, func(pos token.Pos, s string) {
+				if webhookArgsRe.MatchString(s) {
+					report(pos, webhookArgsWhy, s)
 				}
-				if s := goStringValue(n); s != "" && webhookArgsRe.MatchString(s) {
-					report(n.Pos(), webhookArgsWhy, s)
-				}
-				return true
 			})
 			return false
 		}

@@ -1563,9 +1563,11 @@ dm = datamap.New("find_order").
 	// Requested when the AI supplied an order number
 	Webhook("GET", "https://api.example.com/orders/${enc:args.order_id}", nil, "", false, []string{"order_id"}).
 	Output(swaig.NewFunctionResult("Order ${id}: ${status}")).
+	ErrorKeys([]string{"error", "http_code"}).
 	// Requested when it supplied only an email
 	Webhook("GET", "https://api.example.com/orders?email=${enc:args.email}", nil, "", false, []string{"email"}).
 	Output(swaig.NewFunctionResult("Latest order for ${input.args.email}: ${array[0].status}")).
+	ErrorKeys([]string{"error", "http_code"}).
 	// Used when the webhook that ran fails, or neither argument was supplied
 	FallbackOutput(swaig.NewFunctionResult("Sorry, the order service is unavailable right now"))
 ```
@@ -1615,6 +1617,7 @@ Process array responses by iterating over elements.
 ```go
 // Simple array processing
 dm = datamap.New("search_docs").
+	Parameter("query", "string", "Search query", true, nil).
 	Webhook("GET", "https://api.docs.com/search?q=${enc:args.query}", nil, "", false, nil).
 	Foreach(map[string]any{
 		"input_key":  "results",           // Key in the response holding the array
@@ -1742,6 +1745,7 @@ searchTool := datamap.New("search_knowledge").
 		"append":     "Found: ${this.title} - ${this.summary}\n",
 	}).
 	Output(swaig.NewFunctionResult("${formatted_results}")).
+	ErrorKeys([]string{"error", "http_code"}).
 	FallbackOutput(swaig.NewFunctionResult("Search service is temporarily unavailable"))
 _ = searchTool
 ```
@@ -1842,7 +1846,7 @@ completeTool := datamap.New("comprehensive_search").
 	Parameter("category", "string", "Search category", false, []string{"all", "docs", "faq"}).
 	Webhook("GET", "https://api.example.com/search?q=${enc:args.query}&cat=${enc:args.category}", nil, "", false, nil).
 	Output(swaig.NewFunctionResult("Top result: ${title}")).
-	ErrorKeys([]string{"error", "message"}).
+	ErrorKeys([]string{"error", "message", "http_code"}).
 	FallbackOutput(swaig.NewFunctionResult("Search is unavailable right now"))
 _ = completeTool
 ```
@@ -2327,7 +2331,7 @@ func registerCustomTools(a *agent.AgentBase) {
 	lookupTool := datamap.New("lookup_customer").
 		Description("Look up customer information").
 		Parameter("customer_id", "string", "Customer ID", true, nil).
-		Webhook("GET", "https://api.company.com/customers/${args.customer_id}",
+		Webhook("GET", "https://api.company.com/customers/${enc:args.customer_id}",
 			map[string]string{"Authorization": "Bearer YOUR_TOKEN"}, "", false, nil).
 		Output(swaig.NewFunctionResult("Customer: ${name}, Status: ${status}")).
 		ErrorKeys([]string{"error"})

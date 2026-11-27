@@ -263,7 +263,9 @@ func (dm *DataMap) WebhookExpressions(expressions []map[string]any) *DataMap {
 	return dm
 }
 
-// Body sets the request body for the current webhook (for POST/PUT requests).
+// Body sets a body field on the current webhook. The platform doesn't read a
+// body field: it sends params as the request body, so the data set here isn't
+// sent. Use Params instead.
 func (dm *DataMap) Body(data map[string]any) *DataMap {
 	dm.bodyData = data
 	return dm
@@ -287,7 +289,10 @@ func (dm *DataMap) Output(result *swaig.FunctionResult) *DataMap {
 	return dm
 }
 
-// FallbackOutput sets the fallback output result used when all webhooks fail.
+// FallbackOutput sets the top-level output. The platform uses it when no
+// expression matched and the webhook stage produced no result: the webhook it
+// requested failed, or no webhook was eligible. Its templates read the call
+// data, where an argument is ${args.x}.
 func (dm *DataMap) FallbackOutput(result *swaig.FunctionResult) *DataMap {
 	dm.fallbackResult = result
 	return dm
@@ -299,7 +304,9 @@ func (dm *DataMap) ErrorKeys(keys []string) *DataMap {
 	return dm
 }
 
-// GlobalErrorKeys sets top-level error keys that apply to all webhooks.
+// GlobalErrorKeys sets a top-level error_keys field. The platform ignores it
+// and checks only each webhook's own error keys, so call ErrorKeys after the
+// webhook instead.
 func (dm *DataMap) GlobalErrorKeys(keys []string) *DataMap {
 	dm.globalErrorKeysList = keys
 	return dm

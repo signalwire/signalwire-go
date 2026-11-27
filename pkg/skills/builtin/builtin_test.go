@@ -355,22 +355,64 @@ func TestDataMapSkillsErrorKeysOnWebhook(t *testing.T) {
 
 // TestDataSphereServerlessNoResultsExpression checks that a search with no
 // chunks gives the no-results message. The expression reads the empty
-// formatted_results, and its output reads the query from the webhook scope.
+// formatted_results. Its output reads the call's data from the webhook scope,
+// and the fallback output reads it from the call's data, so both give the
+// same message.
 func TestDataSphereServerlessNoResultsExpression(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		params map[string]any
-		want   string
+		name         string
+		params       map[string]any
+		wantWebhook  string
+		wantFallback string
 	}{
 		{
 			name: "default message",
-			want: "I couldn't find any relevant information for '${input.args.query}' in the knowledge base. " +
+			wantWebhook: "I couldn't find any relevant information for '${input.args.query}' in the knowledge base. " +
+				"Try rephrasing your question or asking about a different topic.",
+			wantFallback: "I couldn't find any relevant information for '${args.query}' in the knowledge base. " +
 				"Try rephrasing your question or asking about a different topic.",
 		},
 		{
-			name:   "configured message",
-			params: map[string]any{"no_results_message": "Nothing on ${args.query} (${global_data.topic})"},
-			want:   "Nothing on ${input.args.query} (${global_data.topic})",
+			name:         "query placeholder",
+			params:       map[string]any{"no_results_message": "Nothing on '{query}'"},
+			wantWebhook:  "Nothing on '${input.args.query}'",
+			wantFallback: "Nothing on '${args.query}'",
+		},
+		{
+			name:         "helpers",
+			params:       map[string]any{"no_results_message": "${lc:args.query} ${enc:args.query} ${fmt_ph:caller_id_num}"},
+			wantWebhook:  "${lc:input.args.query} ${enc:input.args.query} ${fmt_ph:input.caller_id_num}",
+			wantFallback: "${lc:args.query} ${enc:args.query} ${fmt_ph:caller_id_num}",
+		},
+		{
+			name:         "percent form",
+			params:       map[string]any{"no_results_message": "Nothing on %{args.query}"},
+			wantWebhook:  "Nothing on %{input.args.query}",
+			wantFallback: "Nothing on %{args.query}",
+		},
+		{
+			name:         "call details and metadata",
+			params:       map[string]any{"no_results_message": "${caller_id_name}: ${meta_data.x} ${args.items[0]}"},
+			wantWebhook:  "${input.caller_id_name}: ${input.meta_data.x} ${input.args.items[0]}",
+			wantFallback: "${caller_id_name}: ${meta_data.x} ${args.items[0]}",
+		},
+		{
+			name:         "webhook root kept",
+			params:       map[string]any{"no_results_message": "${global_data.topic} ${prompt_vars.time_of_day} ${input.args.query}"},
+			wantWebhook:  "${global_data.topic} ${prompt_vars.time_of_day} ${input.args.query}",
+			wantFallback: "${global_data.topic} ${prompt_vars.time_of_day} ${input.args.query}",
+		},
+		{
+			name:         "nested template",
+			params:       map[string]any{"no_results_message": "Call ${meta_data.contacts.${lc:args.department}}"},
+			wantWebhook:  "Call ${input.meta_data.contacts.${lc:input.args.department}}",
+			wantFallback: "Call ${meta_data.contacts.${lc:args.department}}",
+		},
+		{
+			name:         "functions untouched",
+			params:       map[string]any{"no_results_message": "@{strftime_tz America/Chicago %Y} ${args.query}"},
+			wantWebhook:  "@{strftime_tz America/Chicago %Y} ${input.args.query}",
+			wantFallback: "@{strftime_tz America/Chicago %Y} ${args.query}",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -405,8 +447,11 @@ func TestDataSphereServerlessNoResultsExpression(t *testing.T) {
 			if re.MatchString("=== RESULT ===\nsome text\n") {
 				t.Errorf("expression pattern %q matches non-empty results", expr["pattern"])
 			}
-			if got := expr["output"].(map[string]any)["response"]; got != tc.want {
-				t.Errorf("expression output response = %q, want %q", got, tc.want)
+			if got := expr["output"].(map[string]any)["response"]; got != tc.wantWebhook {
+				t.Errorf("expression output response = %q, want %q", got, tc.wantWebhook)
+			}
+			if got := dm["output"].(map[string]any)["response"]; got != tc.wantFallback {
+				t.Errorf("fallback output response = %q, want %q", got, tc.wantFallback)
 			}
 		})
 	}

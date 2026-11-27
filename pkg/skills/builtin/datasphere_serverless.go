@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/signalwire/signalwire-go/v3/pkg/skills"
@@ -86,11 +87,12 @@ func (s *DataSphereServerlessSkill) Setup() bool {
 	}
 	s.maxSynonyms = s.GetParamInt("max_synonyms", 0)
 
-	// Configurable no-results message with Python-compatible default
-	s.noResultsMessage = s.GetParamString("no_results_message",
-		"I couldn't find any relevant information for '${args.query}' in the knowledge base. "+
+	// Configurable no-results message with Python-compatible default. As in
+	// Python, {query} stands for the search query.
+	s.noResultsMessage = strings.ReplaceAll(s.GetParamString("no_results_message",
+		"I couldn't find any relevant information for '{query}' in the knowledge base. "+
 			"Try rephrasing your question or asking about a different topic.",
-	)
+	), "{query}", "${args.query}")
 
 	return true
 }
@@ -165,7 +167,7 @@ func (s *DataSphereServerlessSkill) RegisterTools() []skills.ToolRegistration {
 									"string":  "${formatted_results}",
 									"pattern": `^\s*$`,
 									"output": map[string]any{
-										"response": strings.ReplaceAll(s.noResultsMessage, "${args.", "${input.args."),
+										"response": toWebhookScope(s.noResultsMessage),
 									},
 								},
 							},
@@ -184,6 +186,30 @@ func (s *DataSphereServerlessSkill) RegisterTools() []skills.ToolRegistration {
 			},
 		},
 	}
+}
+
+// templateRe finds a ${...} or %{...} template: its opening, its helpers (such
+// as lc: or enc:) and its path. The path can hold one nested template, as in
+// ${meta_data.contacts.${lc:args.department}}.
+var templateRe = regexp.MustCompile(`([$%]\{)((?:[a-z_]+:)*)((?:[^{}]|[$%]\{[^{}]*\})*)\}`)
+
+// webhookRootRe matches a path that a webhook's output reads at the root:
+// global_data and prompt_vars, and input, which holds the call's data.
+var webhookRootRe = regexp.MustCompile(`^(?:global_data|prompt_vars|input)(?:[.\[]|$)`)
+
+// toWebhookScope rewrites a message written for the call's data so that a
+// webhook's output or expressions give the same values. There, the call's
+// data is under input, so each path gets an input. prefix, except those that
+// the webhook scope also has at its root. The helpers are kept.
+func toWebhookScope(msg string) string {
+	return templateRe.ReplaceAllStringFunc(msg, func(t string) string {
+		m := templateRe.FindStringSubmatch(t)
+		path := toWebhookScope(m[3])
+		if !webhookRootRe.MatchString(path) {
+			path = "input." + path
+		}
+		return m[1] + m[2] + path + "}"
+	})
 }
 
 // handleSearch is a fallback handler for non-DataMap execution.

@@ -215,6 +215,7 @@ a.DefineTool(agent.ToolDefinition{
 DataMap integrates with SWML (SignalWire Markup Language) through the AI verb's function calling mechanism. When an AI agent needs to call a function, SWML automatically detects whether it's a traditional webhook or DataMap function and routes the execution appropriately.
 
 **SWML AI Verb Integration:**
+<!-- datamap-audit: warning -->
 ```xml
 <ai>
   <prompt>You can search knowledge using the search_knowledge function</prompt>
@@ -511,6 +512,7 @@ DataMap functions execute in a serverless environment with specific characterist
 DataMap configurations follow a specific JSON schema that defines how external APIs are integrated and how responses are processed. Understanding this schema is essential for creating effective DataMap functions.
 
 **Complete DataMap Function Structure:**
+<!-- datamap-audit: warning -->
 ```json
 {
   "function": "function_name",
@@ -693,7 +695,7 @@ DataMap configurations can include nested objects and complex data structures fo
             }
           ]
         },
-        "error_keys": ["error", "message", "detail"]
+        "error_keys": ["error", "message", "detail", "http_code"]
       }
     ],
     "output": {
@@ -815,7 +817,7 @@ Helper names match without regard to case, and helpers chain. Whatever order the
 https://api.weatherapi.com/v1/current.json?key=KEY&q=${lc:enc:args.location}
 ```
 
-`enc` encodes as FreeSWITCH's `switch_url_encode` function does. It encodes spaces, control characters, bytes outside ASCII, and `#`, `%`, `&`, `+`, `:`, `;`, `<`, `=`, `>`, `?`, `@`, `[`, `\`, `]`, `^`, `{`, `|`, `}`, `"` and the backtick. It leaves letters, digits and `/ , $ ! ' ( ) * - . _ ~` as they are, so an encoded value can still contain `/` and `,`. A `%` followed by two uppercase hex digits is left alone too, so an already-encoded value isn't encoded twice.
+`enc` encodes spaces, control characters, bytes outside ASCII, and `#`, `%`, `&`, `+`, `:`, `;`, `<`, `=`, `>`, `?`, `@`, `[`, `\`, `]`, `^`, `{`, `|`, `}`, `"` and the backtick. It leaves letters, digits and `/ , $ ! ' ( ) * - . _ ~` as they are, so an encoded value can still contain `/` and `,`. A `%` followed by two uppercase hex digits is left alone too, so an already-encoded value isn't encoded twice.
 
 SignalWire's template reference also writes the encoder as `${enc:url:args.query}`. The platform doesn't read `url:` as part of the helper: it reads the path `url:args.query`, which doesn't exist, so that template expands to an empty string. Write `${enc:args.query}`. <!-- datamap-audit: warning -->
 
@@ -960,7 +962,7 @@ ${args.filters.category}
             }
           ]
         },
-        "error_keys": ["error", "message", "detail"]
+        "error_keys": ["error", "message", "detail", "http_code"]
       }
     ],
     "output": {
@@ -1294,7 +1296,7 @@ DataMap functions can be integrated with the skills system:
             }
           ]
         },
-        "error_keys": ["error", "message", "detail"]
+        "error_keys": ["error", "message", "detail", "http_code"]
       }
     ],
     "output": {

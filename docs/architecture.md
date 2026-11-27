@@ -135,6 +135,7 @@ The system supports different tool patterns:
 1. **API Integration Tools**: Direct REST API calls
    ```go
    weatherTool := datamap.New("get_weather").
+       Parameter("location", "string", "City name", true, nil).
        Webhook("GET", "https://api.weather.com/v1/current?q=${enc:args.location}", nil, "", false, nil).
        Output(swaig.NewFunctionResult("Weather: ${current.condition}"))
    _ = weatherTool
@@ -143,6 +144,7 @@ The system supports different tool patterns:
 2. **Expression-Based Tools**: Pattern matching without API calls
    ```go
    controlTool := datamap.New("file_control").
+       Parameter("command", "string", "Command to run", true, nil).
        Expression("${args.command}", "start.*", swaig.NewFunctionResult("").AddAction("start", true), nil).
        Expression("${args.command}", "stop.*", swaig.NewFunctionResult("").AddAction("stop", true), nil)
    _ = controlTool
@@ -153,6 +155,7 @@ The system supports different tool patterns:
    `foreach` walks an array in the webhook's response and builds text from each element, and `output` renders once, reading that text:
    ```go
    searchTool := datamap.New("search_docs").
+       Parameter("query", "string", "Search query", true, nil).
        Webhook("GET", "https://api.docs.com/search?q=${enc:args.query}", nil, "", false, nil).
        Foreach(map[string]any{
            "input_key":  "results",
@@ -168,6 +171,7 @@ The system supports different tool patterns:
 
 DataMap tools integrate with the existing agent architecture:
 
+<!-- datamap-audit: warning -->
 ```text
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
 │ AgentBase       │    │ SWAIG           │    │ SignalWire      │
@@ -193,10 +197,11 @@ DataMap tools integrate with the existing agent architecture:
 
 DataMap configurations use a hierarchical structure:
 
+<!-- datamap-audit: warning -->
 ```json
 {
   "function": "tool_name",
-  "description": "Tool description", 
+  "description": "Tool description",
   "parameters": {
     "type": "object",
     "properties": {...},
@@ -204,10 +209,15 @@ DataMap configurations use a hierarchical structure:
   },
   "data_map": {
     "expressions": [...],
-    "webhooks": [...], 
-    "foreach": "path",
-    "output": {...},
-    "error_keys": [...]
+    "webhooks": [
+      {
+        "url": "...",
+        "foreach": {...},
+        "output": {...},
+        "error_keys": [...]
+      }
+    ],
+    "output": {...}
   }
 }
 ```
