@@ -287,7 +287,7 @@ func datasphereServerlessDataMap(t *testing.T) map[string]any {
 	if !s.Setup() {
 		t.Fatal("datasphere_serverless Setup() returned false with all params")
 	}
-	return s.RegisterTools()[0].SwaigFields["data_map"].(map[string]any)
+	return as[map[string]any](t, s.RegisterTools()[0].SwaigFields["data_map"])
 }
 
 // TestDataSphereServerlessWebhookOutputReadsQueryFromInput checks that the
@@ -296,8 +296,8 @@ func datasphereServerlessDataMap(t *testing.T) map[string]any {
 // "input", so ${args.query} there would expand to nothing.
 func TestDataSphereServerlessWebhookOutputReadsQueryFromInput(t *testing.T) {
 	dm := datasphereServerlessDataMap(t)
-	webhook := dm["webhooks"].([]map[string]any)[0]
-	response := webhook["output"].(map[string]any)["response"]
+	webhook := as[[]map[string]any](t, dm["webhooks"])[0]
+	response := as[map[string]any](t, webhook["output"])["response"]
 	want := "I found results for \"${input.args.query}\":\n\n${formatted_results}"
 	if response != want {
 		t.Errorf("webhook output response = %q, want %q", response, want)
@@ -309,8 +309,8 @@ func TestDataSphereServerlessWebhookOutputReadsQueryFromInput(t *testing.T) {
 // data, keep ${args.query}.
 func TestDataSphereServerlessParamsAndFallbackReadQueryFromArgs(t *testing.T) {
 	dm := datasphereServerlessDataMap(t)
-	webhook := dm["webhooks"].([]map[string]any)[0]
-	if got := webhook["params"].(map[string]any)["query_string"]; got != "${args.query}" {
+	webhook := as[[]map[string]any](t, dm["webhooks"])[0]
+	if got := as[map[string]any](t, webhook["params"])["query_string"]; got != "${args.query}" {
 		t.Errorf("webhook params query_string = %q, want %q", got, "${args.query}")
 	}
 	fallback, _ := dm["output"].(map[string]any)["response"].(string)
@@ -339,8 +339,8 @@ func TestDataMapSkillsErrorKeysOnWebhook(t *testing.T) {
 			if !s.Setup() {
 				t.Fatalf("%s Setup() returned false", tc.skill)
 			}
-			dm := s.RegisterTools()[0].SwaigFields["data_map"].(map[string]any)
-			webhook := dm["webhooks"].([]map[string]any)[0]
+			dm := as[map[string]any](t, s.RegisterTools()[0].SwaigFields["data_map"])
+			webhook := as[[]map[string]any](t, dm["webhooks"])[0]
 			got, _ := webhook["error_keys"].([]string)
 			want := []string{"error", "http_code"}
 			if strings.Join(got, ",") != strings.Join(want, ",") {
@@ -429,8 +429,8 @@ func TestDataSphereServerlessNoResultsExpression(t *testing.T) {
 			if !s.Setup() {
 				t.Fatal("datasphere_serverless Setup() returned false with all params")
 			}
-			dm := s.RegisterTools()[0].SwaigFields["data_map"].(map[string]any)
-			webhook := dm["webhooks"].([]map[string]any)[0]
+			dm := as[map[string]any](t, s.RegisterTools()[0].SwaigFields["data_map"])
+			webhook := as[[]map[string]any](t, dm["webhooks"])[0]
 
 			exprs, _ := webhook["expressions"].([]map[string]any)
 			if len(exprs) != 1 {
@@ -440,17 +440,17 @@ func TestDataSphereServerlessNoResultsExpression(t *testing.T) {
 			if expr["string"] != "${formatted_results}" {
 				t.Errorf("expression string = %q, want %q", expr["string"], "${formatted_results}")
 			}
-			re := regexp.MustCompile(expr["pattern"].(string))
+			re := regexp.MustCompile(as[string](t, expr["pattern"]))
 			if !re.MatchString("") {
 				t.Errorf("expression pattern %q does not match empty results", expr["pattern"])
 			}
 			if re.MatchString("=== RESULT ===\nsome text\n") {
 				t.Errorf("expression pattern %q matches non-empty results", expr["pattern"])
 			}
-			if got := expr["output"].(map[string]any)["response"]; got != tc.wantWebhook {
+			if got := as[map[string]any](t, expr["output"])["response"]; got != tc.wantWebhook {
 				t.Errorf("expression output response = %q, want %q", got, tc.wantWebhook)
 			}
-			if got := dm["output"].(map[string]any)["response"]; got != tc.wantFallback {
+			if got := as[map[string]any](t, dm["output"])["response"]; got != tc.wantFallback {
 				t.Errorf("fallback output response = %q, want %q", got, tc.wantFallback)
 			}
 		})
