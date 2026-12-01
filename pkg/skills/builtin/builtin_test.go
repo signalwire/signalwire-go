@@ -353,6 +353,33 @@ func TestDataMapSkillsErrorKeysOnWebhook(t *testing.T) {
 	}
 }
 
+// TestDataMapSkillsWebhookURLEncodeArguments checks that each DataMap skill
+// URL-encodes the argument it puts in its webhook URL. The template scanner
+// does not see these URLs, because the skills build them from parts.
+func TestDataMapSkillsWebhookURLEncodeArguments(t *testing.T) {
+	t.Setenv("WEATHER_API_BASE_URL", "")
+	t.Setenv("API_NINJAS_BASE_URL", "")
+	for _, tc := range []struct {
+		skill string
+		want  string
+	}{
+		{"weather_api", "https://api.weatherapi.com/v1/current.json?key=test-key&q=${lc:enc:args.location}&aqi=no"},
+		{"api_ninjas_trivia", "https://api.api-ninjas.com/v1/trivia?category=%{enc:args.category}"},
+	} {
+		t.Run(tc.skill, func(t *testing.T) {
+			s := skills.GetSkillFactory(tc.skill)(map[string]any{"api_key": "test-key"})
+			if !s.Setup() {
+				t.Fatalf("%s Setup() returned false", tc.skill)
+			}
+			dm := as[map[string]any](t, s.RegisterTools()[0].SwaigFields["data_map"])
+			webhook := as[[]map[string]any](t, dm["webhooks"])[0]
+			if got := as[string](t, webhook["url"]); got != tc.want {
+				t.Errorf("webhook url = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestDataSphereServerlessNoResultsExpression checks that a search with no
 // chunks gives the no-results message. The expression reads the empty
 // formatted_results. Its output reads the call's data from the webhook scope,
