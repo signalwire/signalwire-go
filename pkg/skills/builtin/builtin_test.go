@@ -414,6 +414,30 @@ func TestDataSphereServerlessNoResultsExpression(t *testing.T) {
 			wantWebhook:  "@{strftime_tz America/Chicago %Y} ${input.args.query}",
 			wantFallback: "@{strftime_tz America/Chicago %Y} ${args.query}",
 		},
+		{
+			name:         "template inside a function",
+			params:       map[string]any{"no_results_message": "Code @{separate ${args.code}}"},
+			wantWebhook:  "Code @{separate ${input.args.code}}",
+			wantFallback: "Code @{separate ${args.code}}",
+		},
+		{
+			name:         "function nested in a path",
+			params:       map[string]any{"no_results_message": "Call ${meta_data.contacts.@{echo sales}}"},
+			wantWebhook:  "Call ${input.meta_data.contacts.@{echo sales}}",
+			wantFallback: "Call ${meta_data.contacts.@{echo sales}}",
+		},
+		{
+			name:         "helpers in any case",
+			params:       map[string]any{"no_results_message": "${LC:args.query} ${Enc:Lc:args.query}"},
+			wantWebhook:  "${LC:input.args.query} ${Enc:Lc:input.args.query}",
+			wantFallback: "${LC:args.query} ${Enc:Lc:args.query}",
+		},
+		{
+			name:         "paths in any case",
+			params:       map[string]any{"no_results_message": "${ARGS.query} ${INPUT.args.query} ${Global_Data.topic} ${PROMPT_VARS.time_of_day}"},
+			wantWebhook:  "${input.ARGS.query} ${INPUT.args.query} ${Global_Data.topic} ${PROMPT_VARS.time_of_day}",
+			wantFallback: "${ARGS.query} ${INPUT.args.query} ${Global_Data.topic} ${PROMPT_VARS.time_of_day}",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			params := map[string]any{

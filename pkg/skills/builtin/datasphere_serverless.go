@@ -189,13 +189,14 @@ func (s *DataSphereServerlessSkill) RegisterTools() []skills.ToolRegistration {
 }
 
 // templateRe finds a ${...} or %{...} template: its opening, its helpers (such
-// as lc: or enc:) and its path. The path can hold one nested template, as in
-// ${meta_data.contacts.${lc:args.department}}.
-var templateRe = regexp.MustCompile(`([$%]\{)((?:[a-z_]+:)*)((?:[^{}]|[$%]\{[^{}]*\})*)\}`)
+// as lc: or enc:, in any case) and its path. The path can hold one nested
+// template or function, as in ${meta_data.contacts.${lc:args.department}}.
+var templateRe = regexp.MustCompile(`([$%]\{)((?i:[a-z_]+:)*)((?:[^{}]|[$%@]\{[^{}]*\})*)\}`)
 
 // webhookRootRe matches a path that a webhook's output reads at the root:
-// global_data and prompt_vars, and input, which holds the call's data.
-var webhookRootRe = regexp.MustCompile(`^(?:global_data|prompt_vars|input)(?:[.\[]|$)`)
+// global_data and prompt_vars, and input, which holds the call's data. Field
+// names match without regard to case.
+var webhookRootRe = regexp.MustCompile(`(?i)^(?:global_data|prompt_vars|input)(?:[.\[]|$)`)
 
 // toWebhookScope rewrites a message written for the call's data so that a
 // webhook's output or expressions give the same values. There, the call's

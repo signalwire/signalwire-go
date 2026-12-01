@@ -225,60 +225,61 @@ func executeDataMap(tool skills.ToolRegistration, args map[string]any) {
 	}
 }
 
-// expandTemplate replaces %{args.X} in a webhook URL template with the
-// stringified value of args[X]. Other %{...} forms (SWML refs like
-// ${lc:enc:args.location}) are left as-is — the audit fixture accepts
-// whatever path comes through, so we don't need to expand SWML refs.
+// expandTemplate replaces each %{...} or ${...} in a webhook URL template
+// that reads args.X, after optional helpers such as lc: and enc:, with the
+// value of args[X]. Other placeholders are left as they are: the audit
+// fixture accepts whatever path comes through.
 func expandTemplate(tmpl string, args map[string]any) string {
 	var sb strings.Builder
 	sb.Grow(len(tmpl))
 	i := 0
 	for i < len(tmpl) {
-		if i+1 < len(tmpl) && tmpl[i] == '%' && tmpl[i+1] == '{' {
+		if i+1 < len(tmpl) && (tmpl[i] == '%' || tmpl[i] == '$') && tmpl[i+1] == '{' {
 			end := strings.IndexByte(tmpl[i+2:], '}')
 			if end < 0 {
 				sb.WriteString(tmpl[i:])
 				break
 			}
-			key := tmpl[i+2 : i+2+end]
-			if strings.HasPrefix(key, "args.") {
-				field := strings.TrimPrefix(key, "args.")
-				if v, ok := args[field]; ok {
-					fmt.Fprintf(&sb, "%v", v)
-					i = i + 2 + end + 1
-					continue
-				}
+			placeholder := tmpl[i : i+2+end+1]
+			if v, ok := expandArg(tmpl[i+2:i+2+end], args); ok {
+				sb.WriteString(v)
+			} else {
+				sb.WriteString(placeholder)
 			}
-			// Leave the placeholder alone (SWML reference, etc.).
-			sb.WriteString(tmpl[i : i+2+end+1])
-			i = i + 2 + end + 1
-			continue
-		}
-		// Also support ${lc:enc:args.X} → just args.X stringified.
-		if i+1 < len(tmpl) && tmpl[i] == '$' && tmpl[i+1] == '{' {
-			end := strings.IndexByte(tmpl[i+2:], '}')
-			if end < 0 {
-				sb.WriteString(tmpl[i:])
-				break
-			}
-			expr := tmpl[i+2 : i+2+end]
-			// Find "args.X" anywhere in the expression.
-			if idx := strings.Index(expr, "args."); idx >= 0 {
-				field := expr[idx+len("args."):]
-				if v, ok := args[field]; ok {
-					fmt.Fprintf(&sb, "%v", v)
-					i = i + 2 + end + 1
-					continue
-				}
-			}
-			sb.WriteString(tmpl[i : i+2+end+1])
-			i = i + 2 + end + 1
+			i += len(placeholder)
 			continue
 		}
 		sb.WriteByte(tmpl[i])
 		i++
 	}
 	return sb.String()
+}
+
+// expandArg gives the value of a placeholder body such as
+// "lc:enc:args.location". The helpers apply in the platform's fixed order,
+// whatever order they're written in: lc lowercases, then enc URL-encodes.
+func expandArg(body string, args map[string]any) (string, bool) {
+	parts := strings.Split(body, ":")
+	field, ok := strings.CutPrefix(parts[len(parts)-1], "args.")
+	if !ok {
+		return "", false
+	}
+	v, ok := args[field]
+	if !ok {
+		return "", false
+	}
+	helpers := map[string]bool{}
+	for _, h := range parts[:len(parts)-1] {
+		helpers[strings.ToLower(h)] = true
+	}
+	s := fmt.Sprintf("%v", v)
+	if helpers["lc"] {
+		s = strings.ToLower(s)
+	}
+	if helpers["enc"] {
+		s = strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
+	}
+	return s, true
 }
 
 // emitWebSearchRawBody fetches the same CSE URL the skill targets and

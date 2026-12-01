@@ -197,13 +197,20 @@ a.DefineTool(agent.ToolDefinition{
 ```json
 {
   "function": "search_knowledge",
+  "description": "Search the knowledge base",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "query": {"type": "string", "description": "Search terms"}
+    }
+  },
   "data_map": {
     "webhooks": [{
       "url": "https://api.example.com/search",
       "method": "POST",
       "params": {"query": "${args.query}"},
-      "output": {"response": "Found: ${array[0].text}"},
-      "error_keys": ["error"]
+      "output": {"response": "Found: ${results[0].text}"},
+      "error_keys": ["error", "http_code"]
     }],
     "output": {"response": "Search service unavailable"}
   }
@@ -686,7 +693,7 @@ DataMap configurations can include nested objects and complex data structures fo
                       "set": {
                         "last_search_query": "${input.args.query}",
                         "last_search_results": "${total}",
-                        "search_timestamp": "${timestamp}"
+                        "search_timestamp": "@{strftime_tz UTC %Y-%m-%dT%H:%M:%SZ}"
                       }
                     }
                   ]
@@ -801,7 +808,7 @@ Template expansion builds URLs, request parameters and responses from the call's
 
 **Variables.** `${path}` is replaced by the value at `path` in the template data (see [2.3](#23-context-and-variable-scope)). `%{path}` means the same. A path uses dots for object fields and a zero-based `[n]` for an array element, as in `${args.filters.category}` and `${results[0].title}`; a negative `n` counts from the end, so `${results[-1].title}` is the last one. Field names match without regard to case. Each name takes one index, so `${grid[0][1]}` doesn't resolve. If the path doesn't resolve, the template becomes an empty string.
 
-A string value is inserted as it is. Any other value is inserted as JSON, and a number that isn't whole prints with six decimal places, so `72.5` becomes `72.500000`. An object or array inserted into an `output` string makes that output invalid JSON, and the function then returns nothing, so insert strings and numbers there.
+A string value is inserted as it is. Any other value is inserted as JSON, and a number that isn't whole prints with six decimal places, so `72.5` becomes `72.500000`. On current platform builds, an object or array inserted into an `output` string goes in as its JSON text, on one line, so `"Order: ${order}"` gives `Order: {"id":7,"items":["a"]}`. On older builds it makes that output invalid JSON, and the function then returns nothing.
 
 **Prefix helpers.** Inside `${...}`, a helper name and a colon before the path transform the value:
 
@@ -823,13 +830,13 @@ SignalWire's template reference also writes the encoder as `${enc:url:args.query
 
 **Nested templates** expand from the inside out. In `${meta_data.contacts.${lc:args.department}}`, the inner template turns "Sales" into `sales`, and the outer one then reads `meta_data.contacts.sales`. Nesting works one level deep, and the inner template's value always becomes part of the outer path: `${lc:${args.department}}` reads a field named after the department, not the department lowercased.
 
-**`@{...}` functions** take arguments after a space:
+**`@{...}` functions** take arguments after a space. The `${...}` templates in the arguments expand first, and the function then runs on the result. A function inside the arguments doesn't run:
 
 | Function | Syntax | What it does |
 |---|---|---|
 | `strftime_tz` | `@{strftime_tz <timezone> <format>}` | The current date and time in a time zone, with strftime codes: `@{strftime_tz America/Chicago %Y-%m-%d %H:%M:%S}` |
 | `fmt_ph` | `@{fmt_ph <format> <number>}` or `@{fmt_ph <format>:sep:<separator> <number>}` | Formats a phone number as `national` (the default), `international`, `RFC3966` or `e164`, optionally with a separator between digit groups for text-to-speech: `@{fmt_ph national:sep:- ${caller_id_num}}` |
-| `expr` | `@{expr <expression>}` | Arithmetic on literal numbers, with `+ - * /` and parentheses; it can't read variables: `@{expr (100 - 25) / 5}` |
+| `expr` | `@{expr <expression>}` | Arithmetic with `+ - * /` and parentheses, on numbers and on templates that expand to numbers: `@{expr (100 - 25) / 5}`, `@{expr ${args.count} + 1}`. A bare name such as `count` isn't a template, so it isn't read |
 | `echo` | `@{echo <text>}` | Returns its argument, for debugging expansion: `@{echo ${args.input}}` |
 | `separate` | `@{separate <text>}` | Puts a space between characters, so text-to-speech spells out codes: `@{separate ${args.code}}` reads "ABC123" as "A B C 1 2 3" |
 | `sleep` | `@{sleep <seconds>}` | Pauses for that many seconds. Delays can cause timeouts, so use it sparingly |
@@ -953,7 +960,7 @@ ${args.filters.category}
                       "set": {
                         "last_search_query": "${input.args.query}",
                         "last_search_results": "${total}",
-                        "search_timestamp": "${timestamp}"
+                        "search_timestamp": "@{strftime_tz UTC %Y-%m-%dT%H:%M:%SZ}"
                       }
                     }
                   ]
@@ -1287,7 +1294,7 @@ DataMap functions can be integrated with the skills system:
                       "set": {
                         "last_search_query": "${input.args.query}",
                         "last_search_results": "${total}",
-                        "search_timestamp": "${timestamp}"
+                        "search_timestamp": "@{strftime_tz UTC %Y-%m-%dT%H:%M:%SZ}"
                       }
                     }
                   ]
