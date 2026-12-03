@@ -1,9 +1,8 @@
 package tests
 
-// TestDataMapTemplates guards the DataMap template corrections. It scans
-// docs/*.md and the Go sources in
-// examples/ and pkg/ (not _test.go files) for templates that the platform does
-// not expand as written. A docs line that warns about one of these forms on
+// TestDataMapTemplates scans docs/*.md and the Go sources in examples/ and
+// pkg/ (not _test.go files) for templates that the platform does not expand as
+// written. A docs line that warns about one of these forms on
 // purpose carries the marker below, which Markdown doesn't render. The marker
 // on the line before a fenced code block exempts the whole block: use it for a
 // schematic block, or for a webhook whose response has an args field of its

@@ -30,6 +30,11 @@ type DataSphereServerlessSkill struct {
 	noResultsMessage string
 }
 
+// defaultNoResultsMessage is the default no_results_message, for Setup and
+// for the parameter schema. As in Python, {query} stands for the search query.
+const defaultNoResultsMessage = "I couldn't find any relevant information for '{query}' in the knowledge base. " +
+	"Try rephrasing your question or asking about a different topic."
+
 // NewDataSphereServerless creates a new DataSphereServerlessSkill.
 func NewDataSphereServerless(params map[string]any) skills.SkillBase {
 	return &DataSphereServerlessSkill{
@@ -90,8 +95,7 @@ func (s *DataSphereServerlessSkill) Setup() bool {
 	// Configurable no-results message with Python-compatible default. As in
 	// Python, {query} stands for the search query.
 	s.noResultsMessage = strings.ReplaceAll(s.GetParamString("no_results_message",
-		"I couldn't find any relevant information for '{query}' in the knowledge base. "+
-			"Try rephrasing your question or asking about a different topic.",
+		defaultNoResultsMessage,
 	), "{query}", "${args.query}")
 
 	return true
@@ -258,7 +262,7 @@ func (s *DataSphereServerlessSkill) GetParameterSchema() map[string]map[string]a
 	schema["no_results_message"] = map[string]any{
 		"type":        "string",
 		"description": "Message to return when no results are found",
-		"default":     "I couldn't find any relevant information for '${args.query}' in the knowledge base. Try rephrasing your question or asking about a different topic.",
+		"default":     defaultNoResultsMessage,
 		"required":    false,
 	}
 	return schema

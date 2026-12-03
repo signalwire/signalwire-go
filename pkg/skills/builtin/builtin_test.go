@@ -274,6 +274,27 @@ func TestDataSphereServerlessSetup(t *testing.T) {
 	}
 }
 
+// TestDataSphereServerlessSchemaDefaultMatchesSetup checks that the schema
+// shows the no_results_message default that Setup uses, with {query}.
+func TestDataSphereServerlessSchemaDefaultMatchesSetup(t *testing.T) {
+	s := NewDataSphereServerless(map[string]any{
+		"space_name":  "test",
+		"project_id":  "proj123",
+		"token":       "tok123",
+		"document_id": "doc123",
+	}).(*DataSphereServerlessSkill)
+	if !s.Setup() {
+		t.Fatal("datasphere_serverless Setup() returned false with all params")
+	}
+	def := as[string](t, s.GetParameterSchema()["no_results_message"]["default"])
+	if !strings.Contains(def, "{query}") {
+		t.Errorf("schema default %q does not contain {query}", def)
+	}
+	if got := strings.ReplaceAll(def, "{query}", "${args.query}"); got != s.noResultsMessage {
+		t.Errorf("schema default gives %q, Setup's default gives %q", got, s.noResultsMessage)
+	}
+}
+
 // datasphereServerlessDataMap returns the data_map of the registered
 // datasphere_serverless tool.
 func datasphereServerlessDataMap(t *testing.T) map[string]any {

@@ -401,7 +401,7 @@ func (dm *DataMap) ToSwaigFunction() map[string]any {
 // parameters maps parameter names to their definitions (each with "type", "description", "required" keys).
 // method is the HTTP method (e.g., "GET", "POST").
 // headers are optional HTTP headers (can be nil).
-// body is an optional request body for POST/PUT (can be nil).
+// body is set with Body (can be nil). The platform doesn't send it: see Body.
 // errorKeys are optional error indicator keys (can be nil).
 func CreateSimpleAPITool(name, url, responseTemplate string, parameters map[string]map[string]any, method string, headers map[string]string, body map[string]any, errorKeys []string) *DataMap {
 	dm := New(name)

@@ -1396,6 +1396,7 @@ _ = weather
 ```go
 import (
 	"github.com/signalwire/signalwire-go/v3/pkg/datamap"
+	"github.com/signalwire/signalwire-go/v3/pkg/swaig"
 )
 
 // Each entry pairs the test value (evaluated against the args) with the
@@ -1442,7 +1443,7 @@ Nest object and array access freely inside a template, such as `${data.results[0
 
 ### 12.3 Dynamic API Endpoint Selection
 
-Put `${args.region}` directly in the URL string passed to `Webhook()`. The platform expands it per call, using that call's actual argument values. A value you put in the string with `fmt.Sprintf` is fixed once, when the agent builds the DataMap. See the worked example in [9.1](#91-datamap-skills-vs-raw-configuration).
+Put `${enc:args.region}` directly in the URL string passed to `Webhook()`. The platform expands it per call, using that call's actual argument values. A value you put in the string with `fmt.Sprintf` is fixed once, when the agent builds the DataMap. See the worked example in [9.1](#91-datamap-skills-vs-raw-configuration).
 
 ### 12.4 Response Transformation Patterns
 
