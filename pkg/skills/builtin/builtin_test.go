@@ -2,6 +2,8 @@ package builtin
 
 import (
 	"os"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/signalwire/signalwire-go/v3/pkg/skills"
@@ -269,6 +271,261 @@ func TestDataSphereServerlessSetup(t *testing.T) {
 	tools := s.RegisterTools()
 	if len(tools) == 0 {
 		t.Error("datasphere_serverless RegisterTools() returned empty")
+	}
+}
+
+// TestDataSphereServerlessSchemaDefaultMatchesSetup checks that the schema
+// shows the no_results_message default that Setup uses, with {query}.
+func TestDataSphereServerlessSchemaDefaultMatchesSetup(t *testing.T) {
+	s := NewDataSphereServerless(map[string]any{
+		"space_name":  "test",
+		"project_id":  "proj123",
+		"token":       "tok123",
+		"document_id": "doc123",
+	}).(*DataSphereServerlessSkill)
+	if !s.Setup() {
+		t.Fatal("datasphere_serverless Setup() returned false with all params")
+	}
+	def := as[string](t, s.GetParameterSchema()["no_results_message"]["default"])
+	if !strings.Contains(def, "{query}") {
+		t.Errorf("schema default %q does not contain {query}", def)
+	}
+	if got := strings.ReplaceAll(def, "{query}", "${args.query}"); got != s.noResultsMessage {
+		t.Errorf("schema default gives %q, Setup's default gives %q", got, s.noResultsMessage)
+	}
+}
+
+// datasphereServerlessDataMap returns the data_map of the registered
+// datasphere_serverless tool.
+func datasphereServerlessDataMap(t *testing.T) map[string]any {
+	t.Helper()
+	s := skills.GetSkillFactory("datasphere_serverless")(map[string]any{
+		"space_name":  "test",
+		"project_id":  "proj123",
+		"token":       "tok123",
+		"document_id": "doc123",
+	})
+	if !s.Setup() {
+		t.Fatal("datasphere_serverless Setup() returned false with all params")
+	}
+	return as[map[string]any](t, s.RegisterTools()[0].SwaigFields["data_map"])
+}
+
+// TestDataSphereServerlessWebhookOutputReadsQueryFromInput checks that the
+// webhook output names the query through ${input.args.query}. A webhook's
+// output expands against the API response, with the call's data under
+// "input", so ${args.query} there would expand to nothing.
+func TestDataSphereServerlessWebhookOutputReadsQueryFromInput(t *testing.T) {
+	dm := datasphereServerlessDataMap(t)
+	webhook := as[[]map[string]any](t, dm["webhooks"])[0]
+	response := as[map[string]any](t, webhook["output"])["response"]
+	want := "I found results for \"${input.args.query}\":\n\n${formatted_results}"
+	if response != want {
+		t.Errorf("webhook output response = %q, want %q", response, want)
+	}
+}
+
+// TestDataSphereServerlessParamsAndFallbackReadQueryFromArgs checks that the
+// webhook params and the fallback output, which expand against the call's
+// data, keep ${args.query}.
+func TestDataSphereServerlessParamsAndFallbackReadQueryFromArgs(t *testing.T) {
+	dm := datasphereServerlessDataMap(t)
+	webhook := as[[]map[string]any](t, dm["webhooks"])[0]
+	if got := as[map[string]any](t, webhook["params"])["query_string"]; got != "${args.query}" {
+		t.Errorf("webhook params query_string = %q, want %q", got, "${args.query}")
+	}
+	fallback, _ := dm["output"].(map[string]any)["response"].(string)
+	if !strings.Contains(fallback, "${args.query}") {
+		t.Errorf("fallback output response = %q, want it to contain %q", fallback, "${args.query}")
+	}
+}
+
+// TestDataMapSkillsErrorKeysOnWebhook checks that each DataMap skill puts
+// error_keys on its webhook, where the platform reads it, and not at the
+// data_map level, where the platform ignores it. http_code makes a non-2xx
+// response a failure, so the fallback output runs.
+func TestDataMapSkillsErrorKeysOnWebhook(t *testing.T) {
+	for _, tc := range []struct {
+		skill  string
+		params map[string]any
+	}{
+		{"datasphere_serverless", map[string]any{
+			"space_name": "test", "project_id": "proj123", "token": "tok123", "document_id": "doc123",
+		}},
+		{"weather_api", map[string]any{"api_key": "test-key"}},
+		{"api_ninjas_trivia", map[string]any{"api_key": "test-key"}},
+	} {
+		t.Run(tc.skill, func(t *testing.T) {
+			s := skills.GetSkillFactory(tc.skill)(tc.params)
+			if !s.Setup() {
+				t.Fatalf("%s Setup() returned false", tc.skill)
+			}
+			dm := as[map[string]any](t, s.RegisterTools()[0].SwaigFields["data_map"])
+			webhook := as[[]map[string]any](t, dm["webhooks"])[0]
+			got, _ := webhook["error_keys"].([]string)
+			want := []string{"error", "http_code"}
+			if strings.Join(got, ",") != strings.Join(want, ",") {
+				t.Errorf("webhook error_keys = %v, want %v", got, want)
+			}
+			if _, ok := dm["error_keys"]; ok {
+				t.Errorf("data_map has error_keys %v; the platform reads them only on a webhook", dm["error_keys"])
+			}
+		})
+	}
+}
+
+// TestDataMapSkillsWebhookURLEncodeArguments checks that each DataMap skill
+// URL-encodes the argument it puts in its webhook URL. The template scanner
+// does not see these URLs, because the skills build them from parts.
+func TestDataMapSkillsWebhookURLEncodeArguments(t *testing.T) {
+	t.Setenv("WEATHER_API_BASE_URL", "")
+	t.Setenv("API_NINJAS_BASE_URL", "")
+	for _, tc := range []struct {
+		skill string
+		want  string
+	}{
+		{"weather_api", "https://api.weatherapi.com/v1/current.json?key=test-key&q=${lc:enc:args.location}&aqi=no"},
+		{"api_ninjas_trivia", "https://api.api-ninjas.com/v1/trivia?category=%{enc:args.category}"},
+	} {
+		t.Run(tc.skill, func(t *testing.T) {
+			s := skills.GetSkillFactory(tc.skill)(map[string]any{"api_key": "test-key"})
+			if !s.Setup() {
+				t.Fatalf("%s Setup() returned false", tc.skill)
+			}
+			dm := as[map[string]any](t, s.RegisterTools()[0].SwaigFields["data_map"])
+			webhook := as[[]map[string]any](t, dm["webhooks"])[0]
+			if got := as[string](t, webhook["url"]); got != tc.want {
+				t.Errorf("webhook url = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestDataSphereServerlessNoResultsExpression checks that a search with no
+// chunks gives the no-results message. The expression reads the empty
+// formatted_results. Its output reads the call's data from the webhook scope,
+// and the fallback output reads it from the call's data, so both give the
+// same message.
+func TestDataSphereServerlessNoResultsExpression(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		params       map[string]any
+		wantWebhook  string
+		wantFallback string
+	}{
+		{
+			name: "default message",
+			wantWebhook: "I couldn't find any relevant information for '${input.args.query}' in the knowledge base. " +
+				"Try rephrasing your question or asking about a different topic.",
+			wantFallback: "I couldn't find any relevant information for '${args.query}' in the knowledge base. " +
+				"Try rephrasing your question or asking about a different topic.",
+		},
+		{
+			name:         "query placeholder",
+			params:       map[string]any{"no_results_message": "Nothing on '{query}'"},
+			wantWebhook:  "Nothing on '${input.args.query}'",
+			wantFallback: "Nothing on '${args.query}'",
+		},
+		{
+			name:         "helpers",
+			params:       map[string]any{"no_results_message": "${lc:args.query} ${enc:args.query} ${fmt_ph:caller_id_num}"},
+			wantWebhook:  "${lc:input.args.query} ${enc:input.args.query} ${fmt_ph:input.caller_id_num}",
+			wantFallback: "${lc:args.query} ${enc:args.query} ${fmt_ph:caller_id_num}",
+		},
+		{
+			name:         "percent form",
+			params:       map[string]any{"no_results_message": "Nothing on %{args.query}"},
+			wantWebhook:  "Nothing on %{input.args.query}",
+			wantFallback: "Nothing on %{args.query}",
+		},
+		{
+			name:         "call details and metadata",
+			params:       map[string]any{"no_results_message": "${caller_id_name}: ${meta_data.x} ${args.items[0]}"},
+			wantWebhook:  "${input.caller_id_name}: ${input.meta_data.x} ${input.args.items[0]}",
+			wantFallback: "${caller_id_name}: ${meta_data.x} ${args.items[0]}",
+		},
+		{
+			name:         "webhook root kept",
+			params:       map[string]any{"no_results_message": "${global_data.topic} ${prompt_vars.time_of_day} ${input.args.query}"},
+			wantWebhook:  "${global_data.topic} ${prompt_vars.time_of_day} ${input.args.query}",
+			wantFallback: "${global_data.topic} ${prompt_vars.time_of_day} ${input.args.query}",
+		},
+		{
+			name:         "nested template",
+			params:       map[string]any{"no_results_message": "Call ${meta_data.contacts.${lc:args.department}}"},
+			wantWebhook:  "Call ${input.meta_data.contacts.${lc:input.args.department}}",
+			wantFallback: "Call ${meta_data.contacts.${lc:args.department}}",
+		},
+		{
+			name:         "functions untouched",
+			params:       map[string]any{"no_results_message": "@{strftime_tz America/Chicago %Y} ${args.query}"},
+			wantWebhook:  "@{strftime_tz America/Chicago %Y} ${input.args.query}",
+			wantFallback: "@{strftime_tz America/Chicago %Y} ${args.query}",
+		},
+		{
+			name:         "template inside a function",
+			params:       map[string]any{"no_results_message": "Code @{separate ${args.code}}"},
+			wantWebhook:  "Code @{separate ${input.args.code}}",
+			wantFallback: "Code @{separate ${args.code}}",
+		},
+		{
+			name:         "function nested in a path",
+			params:       map[string]any{"no_results_message": "Call ${meta_data.contacts.@{echo sales}}"},
+			wantWebhook:  "Call ${input.meta_data.contacts.@{echo sales}}",
+			wantFallback: "Call ${meta_data.contacts.@{echo sales}}",
+		},
+		{
+			name:         "helpers in any case",
+			params:       map[string]any{"no_results_message": "${LC:args.query} ${Enc:Lc:args.query}"},
+			wantWebhook:  "${LC:input.args.query} ${Enc:Lc:input.args.query}",
+			wantFallback: "${LC:args.query} ${Enc:Lc:args.query}",
+		},
+		{
+			name:         "paths in any case",
+			params:       map[string]any{"no_results_message": "${ARGS.query} ${INPUT.args.query} ${Global_Data.topic} ${PROMPT_VARS.time_of_day}"},
+			wantWebhook:  "${input.ARGS.query} ${INPUT.args.query} ${Global_Data.topic} ${PROMPT_VARS.time_of_day}",
+			wantFallback: "${ARGS.query} ${INPUT.args.query} ${Global_Data.topic} ${PROMPT_VARS.time_of_day}",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			params := map[string]any{
+				"space_name":  "test",
+				"project_id":  "proj123",
+				"token":       "tok123",
+				"document_id": "doc123",
+			}
+			for k, v := range tc.params {
+				params[k] = v
+			}
+			s := skills.GetSkillFactory("datasphere_serverless")(params)
+			if !s.Setup() {
+				t.Fatal("datasphere_serverless Setup() returned false with all params")
+			}
+			dm := as[map[string]any](t, s.RegisterTools()[0].SwaigFields["data_map"])
+			webhook := as[[]map[string]any](t, dm["webhooks"])[0]
+
+			exprs, _ := webhook["expressions"].([]map[string]any)
+			if len(exprs) != 1 {
+				t.Fatalf("webhook expressions = %v, want one", webhook["expressions"])
+			}
+			expr := exprs[0]
+			if expr["string"] != "${formatted_results}" {
+				t.Errorf("expression string = %q, want %q", expr["string"], "${formatted_results}")
+			}
+			re := regexp.MustCompile(as[string](t, expr["pattern"]))
+			if !re.MatchString("") {
+				t.Errorf("expression pattern %q does not match empty results", expr["pattern"])
+			}
+			if re.MatchString("=== RESULT ===\nsome text\n") {
+				t.Errorf("expression pattern %q matches non-empty results", expr["pattern"])
+			}
+			if got := as[map[string]any](t, expr["output"])["response"]; got != tc.wantWebhook {
+				t.Errorf("expression output response = %q, want %q", got, tc.wantWebhook)
+			}
+			if got := as[map[string]any](t, dm["output"])["response"]; got != tc.wantFallback {
+				t.Errorf("fallback output response = %q, want %q", got, tc.wantFallback)
+			}
+		})
 	}
 }
 

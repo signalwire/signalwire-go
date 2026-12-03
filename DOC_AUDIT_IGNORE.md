@@ -113,6 +113,7 @@ documents the stdlib origin so a reviewer can spot a real symbol typo.
 
 After: time.After channel-based timeout
 Close: io.Closer.Close (used on http.Response.Body, ws.Conn, etc.)
+CutPrefix: strings.CutPrefix
 Do: http.Client.Do
 Encode: encoding/json.Encoder.Encode
 Grow: strings.Builder.Grow capacity hint
@@ -122,11 +123,12 @@ IndexByte: strings.IndexByte
 Load: sync/atomic.Bool.Load / atomic.Value.Load
 NewEncoder: encoding/json.NewEncoder
 NewRequest: net/http.NewRequest
+QueryEscape: net/url.QueryEscape
 ReadAll: io.ReadAll
+ReplaceAll: strings.ReplaceAll
 SetEscapeHTML: encoding/json.Encoder.SetEscapeHTML
 Sprint: fmt.Sprint
 Store: sync/atomic.Bool.Store / atomic.Value.Store
-TrimPrefix: strings.TrimPrefix
 TrimRight: strings.TrimRight
 TrimSpace: strings.TrimSpace
 Unmarshal: encoding/json.Unmarshal

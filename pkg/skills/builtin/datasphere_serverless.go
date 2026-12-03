@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/signalwire/signalwire-go/v3/pkg/skills"
@@ -28,6 +29,11 @@ type DataSphereServerlessSkill struct {
 	maxSynonyms      int
 	noResultsMessage string
 }
+
+// defaultNoResultsMessage is the default no_results_message, for Setup and
+// for the parameter schema. As in Python, {query} stands for the search query.
+const defaultNoResultsMessage = "I couldn't find any relevant information for '{query}' in the knowledge base. " +
+	"Try rephrasing your question or asking about a different topic."
 
 // NewDataSphereServerless creates a new DataSphereServerlessSkill.
 func NewDataSphereServerless(params map[string]any) skills.SkillBase {
@@ -86,11 +92,11 @@ func (s *DataSphereServerlessSkill) Setup() bool {
 	}
 	s.maxSynonyms = s.GetParamInt("max_synonyms", 0)
 
-	// Configurable no-results message with Python-compatible default
-	s.noResultsMessage = s.GetParamString("no_results_message",
-		"I couldn't find any relevant information for '${args.query}' in the knowledge base. "+
-			"Try rephrasing your question or asking about a different topic.",
-	)
+	// Configurable no-results message with Python-compatible default. As in
+	// Python, {query} stands for the search query.
+	s.noResultsMessage = strings.ReplaceAll(s.GetParamString("no_results_message",
+		defaultNoResultsMessage,
+	), "{query}", "${args.query}")
 
 	return true
 }
@@ -152,12 +158,31 @@ func (s *DataSphereServerlessSkill) RegisterTools() []skills.ToolRegistration {
 								"max":        s.count,
 								"append":     "=== RESULT ===\n${this.text}\n" + strings.Repeat("=", 50) + "\n\n",
 							},
-							"output": map[string]any{
-								"response": `I found results for "${args.query}":` + "\n\n${formatted_results}",
+							// A webhook's output and expressions expand against the API
+							// response, with the call's data under "input", so the query
+							// is ${input.args.query} here. The params above and the
+							// fallback output below expand against the call's data, where
+							// it is ${args.query}.
+							//
+							// No chunks leaves formatted_results empty: the expression
+							// then gives the no-results message instead of the output.
+							"expressions": []map[string]any{
+								{
+									"string":  "${formatted_results}",
+									"pattern": `^\s*$`,
+									"output": map[string]any{
+										"response": toWebhookScope(s.noResultsMessage),
+									},
+								},
 							},
+							"output": map[string]any{
+								"response": `I found results for "${input.args.query}":` + "\n\n${formatted_results}",
+							},
+							// The platform reads error_keys on the webhook only. It adds
+							// http_code to the response when the status is not 2xx.
+							"error_keys": []string{"error", "http_code"},
 						},
 					},
-					"error_keys": []string{"error"},
 					"output": map[string]any{
 						"response": s.noResultsMessage,
 					},
@@ -165,6 +190,31 @@ func (s *DataSphereServerlessSkill) RegisterTools() []skills.ToolRegistration {
 			},
 		},
 	}
+}
+
+// templateRe finds a ${...} or %{...} template: its opening, its helpers (such
+// as lc: or enc:, in any case) and its path. The path can hold one nested
+// template or function, as in ${meta_data.contacts.${lc:args.department}}.
+var templateRe = regexp.MustCompile(`([$%]\{)((?i:[a-z_]+:)*)((?:[^{}]|[$%@]\{[^{}]*\})*)\}`)
+
+// webhookRootRe matches a path that a webhook's output reads at the root:
+// global_data and prompt_vars, and input, which holds the call's data. Field
+// names match without regard to case.
+var webhookRootRe = regexp.MustCompile(`(?i)^(?:global_data|prompt_vars|input)(?:[.\[]|$)`)
+
+// toWebhookScope rewrites a message written for the call's data so that a
+// webhook's output or expressions give the same values. There, the call's
+// data is under input, so each path gets an input. prefix, except those that
+// the webhook scope also has at its root. The helpers are kept.
+func toWebhookScope(msg string) string {
+	return templateRe.ReplaceAllStringFunc(msg, func(t string) string {
+		m := templateRe.FindStringSubmatch(t)
+		path := toWebhookScope(m[3])
+		if !webhookRootRe.MatchString(path) {
+			path = "input." + path
+		}
+		return m[1] + m[2] + path + "}"
+	})
 }
 
 // handleSearch is a fallback handler for non-DataMap execution.
@@ -212,7 +262,7 @@ func (s *DataSphereServerlessSkill) GetParameterSchema() map[string]map[string]a
 	schema["no_results_message"] = map[string]any{
 		"type":        "string",
 		"description": "Message to return when no results are found",
-		"default":     "I couldn't find any relevant information for '${args.query}' in the knowledge base. Try rephrasing your question or asking about a different topic.",
+		"default":     defaultNoResultsMessage,
 		"required":    false,
 	}
 	return schema
