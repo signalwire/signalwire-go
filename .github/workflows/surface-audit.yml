@@ -48,6 +48,16 @@ jobs:
       - name: Check out signalwire-go
         uses: actions/checkout@v7
 
+      - name: CI read App token
+        id: ci_read
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: Iv23liMXBU0JKr2Yxqcj
+          private-key: ${{ secrets.CI_READ_APP_KEY }}
+          owner: signalwire
+          repositories: porting-sdk
+
       - name: Check out porting-sdk (reference surface)
         uses: actions/checkout@v7
         with:
@@ -57,7 +67,7 @@ jobs:
           # to a wave branch to test a coordinated porting-sdk change, declared on the PR
           # (see porting-sdk/COORDINATED_PASS.md). No revert commit.
           ref: ${{ vars.PORTING_SDK_REF || 'main' }}
-          token: ${{ secrets.PORTING_SDK_TOKEN }}
+          token: ${{ steps.ci_read.outputs.token }}
 
       - name: Set up Go
         uses: actions/setup-go@v6
